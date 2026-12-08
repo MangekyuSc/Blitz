@@ -1,0 +1,162 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strike Zone: Blitz – Downloads</title>
+<style>
+:root{--bg:#0e1020;--panel:#171a30;--line:#2a2e4d;--text:#eef0ff;--muted:#9aa0c8;--accent:#ffb020;--accent-ink:#1c1300;--bad:#ff6b6b}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+main{max-width:680px;margin:0 auto;padding:28px 18px 80px}
+h1{font-size:2rem;margin:0 0 4px;letter-spacing:-.02em}
+.sub{color:var(--muted);margin:0 0 24px}
+.latest{background:linear-gradient(160deg,#232750,var(--panel));border:1px solid var(--accent);border-radius:20px;padding:24px;margin-bottom:28px}
+.badge{display:inline-block;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:.8rem;padding:2px 10px;border-radius:99px}
+.latest h2{font-size:2.6rem;margin:10px 0 0;line-height:1.1}
+.date{color:var(--muted);font-size:.9rem;margin:2px 0 16px}
+.btn{display:block;width:100%;text-align:center;background:var(--accent);color:var(--accent-ink);font-weight:700;font-size:1.1rem;padding:15px;border-radius:14px;text-decoration:none;border:0;cursor:pointer}
+.btn:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid #fff;outline-offset:2px}
+.btn.alt{background:#5865f2;color:#fff;display:inline-block;width:auto;padding:10px 20px;font-size:1rem}
+h3{margin:22px 0 8px;font-size:1rem}
+ul.log{margin:0;padding-left:20px;color:#d6d9f5}
+ul.log li{margin:3px 0}
+.old{background:var(--panel);border:1px solid var(--line);border-radius:14px;margin-bottom:10px}
+.old summary{cursor:pointer;padding:14px 16px;display:flex;justify-content:space-between;gap:10px;font-weight:600;list-style:none}
+.old summary span{color:var(--muted);font-weight:400;font-size:.88rem}
+.old .body{padding:0 16px 16px}
+.old .btn{width:auto;display:inline-block;padding:9px 18px;font-size:.95rem;margin-top:12px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:14px;padding:16px;margin-bottom:14px}
+.card p{margin:0 0 12px;color:var(--muted)}
+.msg{color:var(--muted);padding:12px 0}
+label{display:block;font-size:.88rem;color:var(--muted);margin:12px 0 4px}
+input,textarea{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px;font:inherit}
+textarea{min-height:110px;resize:vertical}
+.del{background:none;border:1px solid var(--bad);color:var(--bad);border-radius:8px;padding:6px 12px;margin-left:8px;cursor:pointer}
+#status{margin-top:10px;font-size:.92rem}
+.ok{color:#6be3a0}.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+  <h1>Strike Zone: Blitz</h1>
+  <p class="sub">The newest version is always on top.</p>
+
+  <div id="latest"><p class="msg">Loading…</p></div>
+
+  <div class="card">
+    <p>Get updates and chat with other players.</p>
+    <!-- Put your real Discord invite link below -->
+    <a class="btn alt" id="discord" href="https://discord.gg/YOUR-INVITE" target="_blank" rel="noopener">Join Discord</a>
+  </div>
+
+  <div id="older"></div>
+
+  <details class="card" id="admin">
+    <summary>Add new release (admin)</summary>
+    <label for="pw">Admin password</label>
+    <input id="pw" type="password" autocomplete="current-password">
+    <label for="ver">Version (example: 1.4.0)</label>
+    <input id="ver" inputmode="decimal">
+    <label for="url">Download link (Google Drive, Mediafire, GitHub, etc.)</label>
+    <input id="url" type="url" placeholder="https://">
+    <label for="log">What's new (one change per line)</label>
+    <textarea id="log"></textarea>
+    <p></p>
+    <button class="btn" id="publish" type="button">Publish release</button>
+    <div id="status" role="status"></div>
+  </details>
+</main>
+
+<script>
+const API = "/api/releases";
+const $ = (id) => document.getElementById(id);
+let rows = [];
+
+function logList(text) {
+  const ul = document.createElement("ul");
+  ul.className = "log";
+  String(text).split("\n").map(s => s.trim().replace(/^[-*•]\s*/, "")).filter(Boolean).forEach(line => {
+    const li = document.createElement("li");
+    li.textContent = line;
+    ul.appendChild(li);
+  });
+  return ul;
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text != null) e.textContent = text;
+  return e;
+}
+function dlButton(r, cls) {
+  const a = el("a", cls, "Download v" + r.version);
+  a.href = r.url; a.target = "_blank"; a.rel = "noopener";
+  return a;
+}
+function delButton(r) {
+  const b = el("button", "del", "Delete");
+  b.type = "button";
+  b.onclick = async () => {
+    const pw = $("pw").value;
+    if (!pw) { $("admin").open = true; $("pw").focus(); return; }
+    if (!confirm("Delete v" + r.version + "?")) return;
+    await send({ action: "delete", id: r.id, password: pw });
+  };
+  return b;
+}
+function render() {
+  const latest = $("latest"), older = $("older");
+  latest.replaceChildren(); older.replaceChildren();
+  if (!rows.length) { latest.appendChild(el("p", "msg", "No releases yet.")); return; }
+  const [first, ...rest] = rows;
+  const box = el("div", "latest");
+  box.append(el("span", "badge", "Latest"), el("h2", "", "v" + first.version), el("p", "date", first.date));
+  box.append(dlButton(first, "btn"), el("h3", "", "What's new"), logList(first.changelog), delButton(first));
+  latest.appendChild(box);
+  if (rest.length) older.appendChild(el("h3", "", "Older versions"));
+  rest.forEach(r => {
+    const d = el("details", "old"), s = el("summary", "", "v" + r.version);
+    s.appendChild(el("span", "", r.date));
+    const body = el("div", "body");
+    body.append(logList(r.changelog), dlButton(r, "btn"), delButton(r));
+    d.append(s, body);
+    older.appendChild(d);
+  });
+}
+async function load() {
+  try {
+    const res = await fetch(API, { cache: "no-store" });
+    if (!res.ok) throw new Error(res.status);
+    rows = (await res.json()).rows || [];
+    render();
+  } catch (e) {
+    $("latest").replaceChildren(el("p", "msg", "Could not load releases. Check your Netlify function and Blobs setup."));
+  }
+}
+async function send(payload) {
+  const status = $("status");
+  status.className = ""; status.textContent = "Working…";
+  try {
+    const res = await fetch(API, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(payload) });
+    const data = await res.json();
+    if (!res.ok) throw new Error(data.error || "Failed");
+    status.className = "ok"; status.textContent = data.message;
+    await load();
+    return true;
+  } catch (e) {
+    status.className = "err"; status.textContent = e.message;
+    $("admin").open = true;
+  }
+}
+$("publish").onclick = async () => {
+  const ok = await send({
+    action: "add", password: $("pw").value,
+    version: $("ver").value, url: $("url").value, changelog: $("log").value
+  });
+  if (ok) { $("ver").value = ""; $("url").value = ""; $("log").value = ""; }
+};
+load();
+</script>
+</body>
+</html>

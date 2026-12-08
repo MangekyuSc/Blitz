@@ -1,0 +1,14 @@
+[
+  {
+    "version": "1.1.0",
+    "date": "2026-12-08",
+    "url": "https://example.com/strike-zone-blitz-1.1.0.apk",
+    "changelog": "New UI\nFaster loading\nBug fixes"
+  },
+  {
+    "version": "1.0.0",
+    "date": "2026-11-20",
+    "url": "https://example.com/strike-zone-blitz-1.0.0.apk",
+    "changelog": "First release"
+  }
+]
